@@ -82,7 +82,7 @@ h2{font-size:max(10px,1.75cqw);font-weight:500;color:#b7c3cf;line-height:1.45;ma
 @keyframes flicker{0%,18%,22%,62%,64%,100%{opacity:1}20%,63%{opacity:.78}}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 @keyframes pulse{from{opacity:.6}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){h1.logo,.press-start{animation:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
 </style>
 </head>
 <body>
@@ -183,6 +183,14 @@ const gravity=0.65;
 /* RANKING GLOBAL: cole aqui o endereço do app da Web do Google Apps Script (termina em /exec).
    Deixe vazio ('') para o jogo funcionar só com o ranking local. */
 const RANKING_URL='https://script.google.com/macros/s/AKfycbxyg3un7yjGej22HHERo3WCAZvNAf87pWPPfsGBtLyJtkw74K-91MxRN-9tYumpmQjm4w/exec';
+/* RANKING NOVO (seguro): cole aqui o endereço /exec do novo Apps Script. Vazio ('') = continua usando o ranking antigo. */
+const NOVO_RANKING_URL='https://script.google.com/macros/s/AKfycbx7h551NJ-UesQWLQtz-vOXwFm3pu7SDtOuC8ANpi7GojbtjYLToAxU31zjldXyvf8R/exec';
+const RANKING_BASE=NOVO_RANKING_URL||RANKING_URL;
+let rankSession=null;
+async function startRankSession(){
+  rankSession=null;if(!NOVO_RANKING_URL)return;
+  try{const r=await fetch(`${NOVO_RANKING_URL}?action=start&game=cyber`),j=await r.json();if(j&&j.ok&&j.token)rankSession=j.token;}catch(e){rankSession=null;}
+}
 const NICK_KEY='cyber_runner_nick';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t,rand=(a,b)=>a+Math.random()*(b-a);
 const TAU=Math.PI*2;
@@ -192,6 +200,7 @@ let isPlaying=false,isPaused=false,dying=false,dyingTimer=0,menuMode='title',men
 let score=0,gameSpeed=5.5,targetSpeed=5.5,frameCount=0,tick=0,lastFrameTime=0,lastD=1;
 let obstacleSpawnTimer=0,nextObstacleIn=70,orbSpawnTimer=0,autosaveTimer=0,graceTimer=0;
 let currentPhase=1,playerHP=10,redOrbCount=0,shieldTimer=0,invulnerableTimer=0;
+const REDUCE=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
 let shake=0,flash=0,flashColor='255,0,85',banner=null,lastRunResult=null;
 let obstacles=[],orbs=[],particles=[],floaters=[];
 let lastHudScore=-1,lastHudPhase=-1,lastHudPct=-1;
@@ -280,27 +289,28 @@ const NICK_RE=/[^\p{L}\p{N} _.-]/gu;
 async function loadGlobalRanking(){
   if(!RANKING_URL)return;
   try{
-    const r=await fetch(`${RANKING_URL}?action=top`),j=await r.json();
+    const r=await fetch(`${RANKING_BASE}?action=top${NOVO_RANKING_URL?'&game=cyber':''}`),j=await r.json();
     if(j&&j.ok&&Array.isArray(j.top)){
       globalTop=j.top.slice(0,10).map(i=>({nick:String(i.nick||'').slice(0,12),score:Math.max(0,Math.floor(Number(i.score)||0))}));
       updateRankingUI();
     }
-  }catch(e){}
+  }catch(e){const t=$('ranking-title');if(t&&!(globalTop&&globalTop.length))t.textContent='🏆 Top 3 (ranking global indisponível)';}
 }
 function updateSubmitBox(mode){
-  const box=$('submit-box'),show=mode==='over'&&!!RANKING_URL&&!!pendingSubmit&&!pendingSubmit.sent&&pendingSubmit.score>0;
+  const box=$('submit-box'),show=mode==='over'&&!!RANKING_BASE&&!!pendingSubmit&&!pendingSubmit.sent&&pendingSubmit.score>0&&(!NOVO_RANKING_URL||!!pendingSubmit.token);
   box.classList.toggle('hidden',!show);
   if(show){$('nick-input').value=readSave(NICK_KEY)||'';$('submit-status').textContent='';$('submit-score-btn').disabled=false;}
 }
 async function submitScore(){
   const btn=$('submit-score-btn'),status=$('submit-status');
-  if(!pendingSubmit||pendingSubmit.sent||!RANKING_URL)return;
+  if(!pendingSubmit||pendingSubmit.sent||!RANKING_BASE)return;
   const nick=$('nick-input').value.replace(NICK_RE,'').trim().slice(0,12);
   if(!nick){status.textContent='Digite um apelido (letras e números).';return;}
   writeSave(NICK_KEY,nick);btn.disabled=true;status.textContent='Enviando…';
   const q=new URLSearchParams({action:'add',nick,score:pendingSubmit.score,phase:pendingSubmit.phase,t:Math.round(pendingSubmit.t),result:pendingSubmit.won?'win':'lose'});
+  if(NOVO_RANKING_URL){q.set('game','cyber');q.set('token',pendingSubmit.token);q.set('t',Math.max(1,Math.floor(pendingSubmit.t)));}
   try{
-    const r=await fetch(`${RANKING_URL}?${q}`),j=await r.json();
+    const r=await fetch(`${RANKING_BASE}?${q}`),j=await r.json();
     if(j&&j.ok){pendingSubmit.sent=true;status.textContent='Enviado! Veja sua posição no ranking.';loadGlobalRanking();}
     else{status.textContent='Não foi possível enviar: '+((j&&j.error)||'erro');btn.disabled=false;}
   }catch(e){status.textContent='Sem conexão. Tente de novo.';btn.disabled=false;}
@@ -783,6 +793,12 @@ function pickKind(){
 }
 const ORB_COLORS={red:'#ff2e6e',yellow:'#facc15',blue:'#38bdf8',white:'#ffffff'};
 function pickOrbType(){const r=Math.random();return r<.14?'red':r<.28?'yellow':r<.6?'blue':'white';}
+// Forma externa por tipo (ajuda quem não distingue cores): vermelho = círculo, amarelo = hexágono, azul = losango
+function orbPath(cx,cy,r,type){
+  if(type==='yellow'){for(let i=0;i<6;i++){const a=Math.PI/6+i*Math.PI/3;const x=cx+Math.cos(a)*r*1.05,y=cy+Math.sin(a)*r*1.05;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.closePath();}
+  else if(type==='blue'){const k=r*1.15;ctx.moveTo(cx,cy-k);ctx.lineTo(cx+k,cy);ctx.lineTo(cx,cy+k);ctx.lineTo(cx-k,cy);ctx.closePath();}
+  else ctx.arc(cx,cy,r,0,TAU);
+}
 class Orb{
   constructor(type,x,y){
     this.width=18;this.height=18;this.x=x;this.y=y;this.collected=false;
@@ -802,9 +818,9 @@ class Orb{
       const w=Math.abs(Math.cos(tick*.08+this.x*.03))*5+1.2;ctx.fillStyle='#e6fbff';
       ctx.beginPath();ctx.moveTo(cx,cy-6.5);ctx.lineTo(cx+w,cy);ctx.lineTo(cx,cy+6.5);ctx.lineTo(cx-w,cy);ctx.closePath();ctx.fill();
     }else{
-      ctx.strokeStyle=this.color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,12+Math.sin(tick*.12)*1.5,0,TAU);ctx.stroke();
+      const rr=12+Math.sin(tick*.12)*1.5;ctx.strokeStyle=this.color;ctx.lineWidth=2;ctx.beginPath();orbPath(cx,cy,rr,this.type);ctx.stroke();
       const g=ctx.createRadialGradient(cx-3,cy-3,1,cx,cy,9);g.addColorStop(0,'#fff');g.addColorStop(.35,this.color);g.addColorStop(1,'rgba(5,10,20,.3)');
-      ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,9,0,TAU);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#06101e';
+      ctx.fillStyle=g;ctx.beginPath();orbPath(cx,cy,9,this.type);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#06101e';
       if(this.type==='red'){ctx.fillRect(cx-1,cy-4.5,2,9);ctx.fillRect(cx-4.5,cy-1,9,2);}
       else if(this.type==='yellow'){ctx.beginPath();ctx.moveTo(cx-4,cy-4);ctx.lineTo(cx+4,cy-4);ctx.lineTo(cx+3,cy+2);ctx.lineTo(cx,cy+5);ctx.lineTo(cx-3,cy+2);ctx.closePath();ctx.fill();}
       else{ctx.beginPath();ctx.moveTo(cx,cy-5);ctx.lineTo(cx+1.6,cy-1.6);ctx.lineTo(cx+5,cy);ctx.lineTo(cx+1.6,cy+1.6);ctx.lineTo(cx,cy+5);ctx.lineTo(cx-1.6,cy+1.6);ctx.lineTo(cx-5,cy);ctx.lineTo(cx-1.6,cy-1.6);ctx.closePath();ctx.fill();}
@@ -828,7 +844,7 @@ function updateHud(){
 function checkPhaseProgression(){
   const calc=Math.min(MAX_PHASES,Math.floor(score/POINTS_PER_PHASE)+1);
   if(calc!==currentPhase){
-    currentPhase=calc;playSound('phaseUp');showBanner();flash=.35;flashColor='102,252,241';
+    currentPhase=calc;playSound('phaseUp');showBanner();flash=REDUCE?.08:.35;flashColor='102,252,241';
     if(currentPhase>unlockedPhase){unlockedPhase=currentPhase;writeSave('cyber_runner_100_unlocked',unlockedPhase);}
   }
   targetSpeed=5.5+(currentPhase-1)*.075;
@@ -885,13 +901,13 @@ function checkCollisions(){
     if(!overlap(pb,o.hitbox()))continue;
     if(invulnerableTimer>0)continue;
     if(shieldTimer>0){
-      shieldTimer=0;invulnerableTimer=40;playSound('hit');shake=6;
+      shieldTimer=0;invulnerableTimer=40;playSound('hit');shake=REDUCE?0:6;
       burst(o.x+o.width/2,o.y+o.height/2,'#facc15',16,5);popText(player.x+20,player.y-6,'ESCUDO!','#facc15');
       obstacles.splice(i,1);return;
     }
     playerHP--;
     if(redOrbCount>=10&&playerHP<MAX_HP){redOrbCount=0;playerHP++;playSound('heartUp');}
-    updateHPUI();playSound('hit');shake=14;flash=.55;flashColor='255,0,85';
+    updateHPUI();playSound('hit');shake=REDUCE?0:14;flash=REDUCE?.12:.55;flashColor='255,0,85';
     burst(player.x+20,player.y+26,'#ff2e6e',18,6);burst(o.x+o.width/2,o.y+o.height/2,theme.obsColor,14,5);
     obstacles=obstacles.filter(ob=>!(ob.x<player.x+140&&ob.x+ob.width>player.x-40));
     if(playerHP<=0)startDying();else invulnerableTimer=75;
@@ -932,7 +948,7 @@ function saveRunSnapshot(){
 }
 function restoreSavedRun(){
   const s=readRunSave();if(!s)return false;
-  initAudio();
+  initAudio();rankSession=null;
   score=s.score;runTime=Math.max(Number(s.runTime)||0,s.score/90);currentPhase=s.currentPhase;playerHP=s.playerHP;
   redOrbCount=clamp(Number(s.redOrbCount)||0,0,10);shieldTimer=Math.max(0,Number(s.shieldTimer)||0);
   invulnerableTimer=Math.max(60,Number(s.invulnerableTimer)||0);frameCount=Math.max(0,Number(s.frameCount)||0);
@@ -986,6 +1002,7 @@ function startGame(fromUnlocked){
   playerHP=MAX_HP;redOrbCount=0;shieldTimer=0;invulnerableTimer=0;
   if(fromUnlocked){currentPhase=unlockedPhase;score=(currentPhase-1)*POINTS_PER_PHASE;}else{currentPhase=1;score=0;}
   runTime=score/90;
+  if(!fromUnlocked)startRankSession();else rankSession=null;
   frameCount=0;obstacles=[];orbs=[];particles=[];floaters=[];banner=null;
   obstacleSpawnTimer=0;nextObstacleIn=70;orbSpawnTimer=0;autosaveTimer=0;graceTimer=70;lastFrameTime=0;shake=0;flash=0;
   targetSpeed=gameSpeed=5.5+(currentPhase-1)*.075;lastHudScore=-1;lastHudPhase=-1;lastHudPct=-1;
@@ -993,16 +1010,22 @@ function startGame(fromUnlocked){
   pauseScreen.classList.add('hidden');menuScreen.classList.add('hidden');howtoScreen.classList.add('hidden');setState('play');
   checkPhaseProgression();updateHud();
 }
+function recordDeath(ph){
+  try{const d=JSON.parse(readSave('cyber_runner_deaths')||'{}');d[ph]=(d[ph]||0)+1;writeSave('cyber_runner_deaths',JSON.stringify(d));
+    let best=0,bp=0;for(const k in d)if(d[k]>best){best=d[k];bp=k;}
+    return bp&&best>=3?`<br><small>Fase onde você mais cai: <b>${bp}</b> (${best}x)</small>`:'';}catch(e){return '';}
+}
 function gameOver(){
   isPlaying=false;isPaused=false;dying=false;
-  pendingSubmit={score:Math.floor(score),phase:currentPhase,t:runTime,won:false,sent:false};
+  const deathInfo=recordDeath(currentPhase);
+  pendingSubmit={score:Math.floor(score),phase:currentPhase,t:runTime,won:false,sent:false,token:rankSession};
   const r=saveHighScore(Math.floor(score)),s=saveFinishedResult(false);
   const msg=r&&s?'Pontuação salva neste navegador.':'Baixe o resultado para guardar uma cópia.';
-  showMenu('over','GAME OVER',`Suas vidas acabaram na <b>Fase ${currentPhase}</b><br>Pontuação final: <b>${Math.floor(score)}</b><br><small>${msg}</small>`);
+  showMenu('over','GAME OVER',`Suas vidas acabaram na <b>Fase ${currentPhase}</b><br>Pontuação final: <b>${Math.floor(score)}</b>${deathInfo}<br><small>${msg}</small>`);
 }
 function gameWin(){
   isPlaying=false;isPaused=false;dying=false;
-  pendingSubmit={score:Math.floor(score),phase:currentPhase,t:runTime,won:true,sent:false};
+  pendingSubmit={score:Math.floor(score),phase:currentPhase,t:runTime,won:true,sent:false,token:rankSession};
   const r=saveHighScore(Math.floor(score)),s=saveFinishedResult(true);
   removeSave('cyber_runner_100_unlocked');removeSave('cyber_runner_60_unlocked');unlockedPhase=1;
   const msg=r&&s?'Resultado salvo neste navegador.':'Baixe o resultado para guardar uma cópia.';
