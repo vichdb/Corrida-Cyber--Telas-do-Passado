@@ -124,11 +124,13 @@ h2{font-size:max(10px,1.75cqw);font-weight:500;color:#b7c3cf;line-height:1.45;ma
       <div class="btn-group">
         <button id="continue-btn" class="btn hidden" type="button">Continuar</button>
         <button id="start-btn" class="btn" type="button">▶ Jogar</button>
+        <button id="skin-btn" class="btn btn-secondary" type="button">🎨 Visual</button>
         <button id="howto-btn" class="btn btn-secondary" type="button">Como jogar</button>
         <button id="download-result-btn" class="btn btn-secondary hidden" type="button">Baixar resultado</button>
       </div>
       <p class="press-start title-only">Pressione ENTER ou ESPAÇO</p>
       <div class="controls-hint title-only"><b>ESPAÇO / ↑</b> pula (de novo no ar = pulo duplo) • <b>↓ / S</b> desliza • <b>ESC</b> pausa • <b>M</b> som</div>
+      <p id="chips-info" class="history title-only"></p>
       <p id="texto-historico" class="history title-only"></p>
     </div>
     <div class="ranking-box">
@@ -192,6 +194,39 @@ async function startRankSession(){
   try{const r=await fetch(`${NOVO_RANKING_URL}?action=start&game=cyber`),j=await r.json();if(j&&j.ok&&j.token)rankSession=j.token;}catch(e){rankSession=null;}
 }
 const NICK_KEY='cyber_runner_nick';
+/* ---------- Fichas e visuais (só no aparelho; não mexem no ranking) ---------- */
+const CHIPS_KEY='cyber_runner_chips',SKIN_KEY='cyber_runner_skin';
+const SKINS=[
+  {id:'neon',name:'Neon',cost:0,suit:null,accent:'#66fcf1'},
+  {id:'fire',name:'Fogo',cost:100,suit:'#ff6b35',accent:'#ffd166'},
+  {id:'ice',name:'Gelo',cost:250,suit:'#7dd3fc',accent:'#e0f2fe'},
+  {id:'gold',name:'Ouro',cost:500,suit:'#facc15',accent:'#fff7ae'},
+  {id:'ghost',name:'Fantasma',cost:900,suit:'#e2e8f0',accent:'#a78bfa'}
+];
+let chips=0,skinId='neon',chipsRun=0;
+function loadMeta(){
+  const c=parseInt(readSave(CHIPS_KEY),10);chips=Number.isFinite(c)&&c>0?c:0;
+  const k=readSave(SKIN_KEY);skinId=SKINS.some(x=>x.id===k)?k:'neon';
+  if(chips<(SKINS.find(x=>x.id===skinId).cost))skinId='neon';
+}
+function curSkin(){return SKINS.find(x=>x.id===skinId)||SKINS[0];}
+function addChips(n){chips+=n;chipsRun+=n;}
+function flushChips(){
+  const before=parseInt(readSave(CHIPS_KEY),10)||0;writeSave(CHIPS_KEY,chips);
+  const got=SKINS.filter(x=>x.cost>before&&x.cost<=chips).map(x=>x.name);
+  chipsRun=0;return got;
+}
+function cycleSkin(){
+  const open=SKINS.filter(x=>chips>=x.cost);
+  const i=open.findIndex(x=>x.id===skinId);skinId=open[(i+1)%open.length].id;writeSave(SKIN_KEY,skinId);updateSkinBtn();
+}
+function updateSkinBtn(){
+  const b=$('skin-btn');if(!b)return;
+  const next=SKINS.find(x=>x.cost>chips);
+  b.textContent=`🎨 Visual: ${curSkin().name}`;
+  const info=$('chips-info');
+  if(info)info.textContent=`💾 Fichas: ${chips}`+(next?` • próximo visual (${next.name}) com ${next.cost}`:' • todos os visuais liberados');
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t,rand=(a,b)=>a+Math.random()*(b-a);
 const TAU=Math.PI*2;
 
@@ -334,7 +369,7 @@ function showMenu(mode,titleHtml,subHtml){
   menuScreen.classList.toggle('mode-title',mode==='title');menuScreen.classList.toggle('mode-over',mode==='over');
   menuTitle.innerHTML=titleHtml;menuSubtitle.innerHTML=subHtml;
   menuScreen.classList.remove('hidden');pauseScreen.classList.add('hidden');howtoScreen.classList.add('hidden');howtoOpen=false;
-  setState('menu');updateMenuButtons();updateRankingUI();renderHistory();updateSubmitBox(mode);loadGlobalRanking();
+  setState('menu');updateMenuButtons();updateSkinBtn();updateRankingUI();renderHistory();updateSubmitBox(mode);loadGlobalRanking();
   if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
 }
 function openHowto(){howtoOpen=true;howtoScreen.classList.remove('hidden');}
@@ -705,7 +740,7 @@ const player={
     const feetY=this.y+this.height,hgt=GROUND_Y-feetY,cx=this.x+20;
     ctx.fillStyle='rgba(2,6,23,.4)';ctx.beginPath();ctx.ellipse(cx,GROUND_Y+3,Math.max(8,26-hgt*.1),5,0,0,TAU);ctx.fill();
     drawRunner({cx,feetY,scale:1,pose:this.isDuck?'slide':(this.isGrounded?'run':'air'),phase:this.animFrame,
-      vyN:this.velocityY/12,accent:shieldTimer>0?'#facc15':'#66fcf1',suit:theme.playerColor,shield:shieldTimer>0,
+      vyN:this.velocityY/12,accent:shieldTimer>0?'#facc15':curSkin().accent,suit:curSkin().suit||theme.playerColor,shield:shieldTimer>0,
       squash:this.squash,spin:this.spinT>0?(1-this.spinT/28)*TAU:0,thrust:!this.isGrounded&&this.velocityY<0,scarf:this.scarf,d:lastD});
   }
 };
@@ -718,7 +753,7 @@ function drawHero(theme,d){
   ctx.fillStyle='rgba(2,6,23,.45)';ctx.beginPath();ctx.ellipse(cx,GROUND_Y+3,Math.max(14,34-lift*.2),6,0,0,TAU);ctx.fill();
   hero.dustT-=d;if(!jumping&&hero.dustT<=0){addP(cx-24,GROUND_Y-1,rand(-2.6,-1),-rand(0,1.2),24,'rgba(190,210,230,.7)',3,-.01);hero.dustT=8;}
   drawRunner({cx,feetY:GROUND_Y-lift,scale:k,pose:jumping?'air':'run',phase:hero.t*.42,vyN:jumping?-Math.cos(u*Math.PI):0,
-    accent:'#66fcf1',suit:theme.playerColor,shield:false,squash:0,spin:jumping?u*TAU:0,thrust:jumping&&u<.5,scarf:hero.scarf,d});
+    accent:curSkin().accent,suit:curSkin().suit||theme.playerColor,shield:false,squash:0,spin:jumping?u*TAU:0,thrust:jumping&&u<.5,scarf:hero.scarf,d});
 }
 
 /* ---------- Obstáculos e orbes ---------- */
@@ -923,8 +958,8 @@ function checkCollisions(){
       if(redOrbCount>=10&&playerHP<MAX_HP){redOrbCount=0;playerHP++;playSound('heartUp');popText(ox,oy-22,'+1 VIDA','#ff5d8f');}
       updateHPUI();
     }else if(orb.type==='yellow'){shieldTimer=300;playSound('shieldOrb');popText(ox,oy-8,'ESCUDO','#facc15');}
-    else if(orb.type==='blue'){score+=300;playSound('blueOrb');popText(ox,oy-8,'+300','#38bdf8');}
-    else{score+=30;playSound('orb');}
+    else if(orb.type==='blue'){score+=300;addChips(5);playSound('blueOrb');popText(ox,oy-8,'+300','#38bdf8');}
+    else{score+=30;addChips(1);playSound('orb');}
   }
 }
 
@@ -972,7 +1007,7 @@ function restoreSavedRun(){
 }
 function pauseGame(){
   if(!isPlaying||isPaused||dying)return;
-  isPaused=true;lastFrameTime=0;saveRunSnapshot();
+  isPaused=true;lastFrameTime=0;saveRunSnapshot();if(chipsRun>0)flushChips();
   pauseSummary.textContent=`Fase ${currentPhase} • ${Math.floor(score)} pontos • ${playerHP} vidas`;
   pauseScreen.classList.remove('hidden');setState('pause');
 }
@@ -983,7 +1018,7 @@ function resumeGame(){
 }
 function saveAndReturnHome(){
   if(!saveRunSnapshot()){pauseSummary.textContent='Não foi possível salvar nesta origem. Continue jogando ou publique o HTML em um site para habilitar o salvamento.';return;}
-  isPlaying=false;isPaused=false;lastFrameTime=0;showMenu('title',TITLE_HTML,TITLE_SUB);
+  flushChips();isPlaying=false;isPaused=false;lastFrameTime=0;showMenu('title',TITLE_HTML,TITLE_SUB);
 }
 function saveFinishedResult(won){
   lastRunResult={jogo:'Cyber Runner',resultado:won?'Vitória':'Fim de jogo',faseAlcançada:currentPhase,pontuação:Math.floor(score),vidasRestantes:playerHP,data:new Date().toISOString()};
@@ -1015,9 +1050,10 @@ function recordDeath(ph){
     let best=0,bp=0;for(const k in d)if(d[k]>best){best=d[k];bp=k;}
     return bp&&best>=3?`<br><small>Fase onde você mais cai: <b>${bp}</b> (${best}x)</small>`:'';}catch(e){return '';}
 }
+function chipsReport(){const g=chipsRun,n=flushChips();return `<br><small>💾 +${g} fichas${n.length?' • 🎨 visual liberado: <b>'+n.join(', ')+'</b>':''}</small>`;}
 function gameOver(){
   isPlaying=false;isPaused=false;dying=false;
-  const deathInfo=recordDeath(currentPhase);
+  const deathInfo=recordDeath(currentPhase)+chipsReport();
   pendingSubmit={score:Math.floor(score),phase:currentPhase,t:runTime,won:false,sent:false,token:rankSession};
   const r=saveHighScore(Math.floor(score)),s=saveFinishedResult(false);
   const msg=r&&s?'Pontuação salva neste navegador.':'Baixe o resultado para guardar uma cópia.';
@@ -1029,7 +1065,7 @@ function gameWin(){
   const r=saveHighScore(Math.floor(score)),s=saveFinishedResult(true);
   removeSave('cyber_runner_100_unlocked');removeSave('cyber_runner_60_unlocked');unlockedPhase=1;
   const msg=r&&s?'Resultado salvo neste navegador.':'Baixe o resultado para guardar uma cópia.';
-  showMenu('over','🏆 MESTRE SUPREMO!',`Você zerou as ${MAX_PHASES} fases!<br>Pontuação: <b>${Math.floor(score)}</b><br><small>${msg}</small><br><br><i>O núcleo caiu. A cidade está livre!</i>`);
+  showMenu('over','🏆 MESTRE SUPREMO!',`Você zerou as ${MAX_PHASES} fases!<br>Pontuação: <b>${Math.floor(score)}</b><br><small>${msg}</small>${chipsReport()}<br><br><i>O núcleo caiu. A cidade está livre!</i>`);
 }
 
 /* ---------- Loop principal ---------- */
@@ -1113,6 +1149,9 @@ resumeBtn.addEventListener('click',resumeGame);
 saveMenuBtn.addEventListener('click',saveAndReturnHome);
 downloadResultBtn.addEventListener('click',downloadFinishedResult);
 howtoBtn.addEventListener('click',openHowto);
+$('skin-btn').addEventListener('click',cycleSkin);
+loadMeta();updateSkinBtn();
+window.addEventListener('pagehide',()=>{if(chipsRun>0)flushChips();});
 howtoCloseBtn.addEventListener('click',closeHowto);
 soundBtn.addEventListener('click',()=>{initAudio();toggleMute();});
 $('submit-score-btn').addEventListener('click',submitScore);
