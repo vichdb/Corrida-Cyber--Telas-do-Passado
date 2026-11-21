@@ -69,8 +69,8 @@ h2{font-size:max(10px,1.75cqw);font-weight:500;color:#b7c3cf;line-height:1.45;ma
 .heart::before{top:calc(var(--hs)*-.5);left:0}
 .heart::after{left:calc(var(--hs)*-.5);top:0}
 .boss-warning{color:#ff2e6e!important;text-shadow:0 0 1cqw #ff2e6e!important;animation:pulse 1s infinite alternate}
-.touch-controls{display:none;position:absolute;z-index:3;left:2cqw;right:2cqw;bottom:1.6cqw;justify-content:space-between;pointer-events:none}
-.touch-controls button{pointer-events:auto;min-width:18cqw;min-height:9cqw;padding:1cqw 2cqw;border:1px solid rgba(102,252,241,.8);border-radius:2cqw;color:#fff;background:rgba(6,6,9,.7);font-weight:700;font-size:max(11px,2.4cqw);font-family:inherit;text-shadow:0 0 8px #66fcf1;touch-action:none}
+.touch-controls{display:none;position:absolute;z-index:3;left:2cqw;right:2cqw;bottom:1.2cqw;justify-content:flex-end;gap:2cqw;pointer-events:none}
+.touch-controls button{pointer-events:auto;min-width:15cqw;min-height:8cqw;padding:.8cqw 1.6cqw;opacity:.55;border:1px solid rgba(102,252,241,.8);border-radius:2cqw;color:#fff;background:rgba(6,6,9,.7);font-weight:700;font-size:max(11px,2.4cqw);font-family:inherit;text-shadow:0 0 8px #66fcf1;touch-action:none}
 .touch-controls button:active{background:rgba(69,162,158,.8)}
 #game-container:not([data-state="play"]) .touch-controls,#game-container:not([data-state="play"]) #hud{display:none}
 @media (pointer:coarse),(max-width:600px){#game-container[data-state="play"] .touch-controls{display:flex}}
@@ -1565,5 +1565,29 @@ requestAnimationFrame(mainLoop);
 
 </script>
 <!--TP-END-->
+<!--TDP-MARCA-BEGIN-->
+<!-- © 2026 Telas do Passado. Todos os direitos reservados. Código, textos e arte deste jogo são de autoria do canal Telas do Passado; cópia ou republicação sem autorização não é permitida. -->
+<style>
+#tdp-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:radial-gradient(ellipse at center,#1b1236 0%,#07050f 75%);color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px;cursor:pointer;opacity:1;transition:opacity .6s}
+#tdp-splash.out{opacity:0;pointer-events:none}
+#tdp-splash .a{animation:tdpIn .9s ease both}
+#tdp-splash .p{font-size:13px;letter-spacing:.35em;text-transform:uppercase;color:#ffb000;margin-top:6px;animation:tdpIn .9s .25s ease both}
+#tdp-splash .c{font-size:26px;font-weight:800;letter-spacing:.06em;color:#00f3ff;text-shadow:0 0 18px #00f3ff88;animation:tdpIn .9s .4s ease both}
+#tdp-splash .g{font-size:34px;font-weight:900;margin-top:18px;animation:tdpIn .9s 1s ease both}
+#tdp-splash .f{font-size:14px;opacity:.75;max-width:420px;animation:tdpIn .9s 1.2s ease both}
+#tdp-splash .s{position:absolute;bottom:18px;font-size:11px;opacity:.45}
+@keyframes tdpIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#tdp-wm{position:fixed;right:8px;bottom:5px;z-index:2147482000;font:600 10px system-ui,sans-serif;letter-spacing:.08em;color:#fff;opacity:.38;pointer-events:none;text-shadow:0 0 3px #000,0 0 3px #000;user-select:none}
+@media (prefers-reduced-motion:reduce){#tdp-splash *{animation:none!important}}
+</style>
+<div id="tdp-splash" role="dialog" aria-label="Telas do Passado apresenta Cyber Runner"><div class="a"><svg viewBox="0 0 64 58" width="84" height="76" fill="none" aria-hidden="true"><path d="M21 13 32 3 43 13" stroke="#00f3ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="12" width="58" height="40" rx="9" fill="#1a1230" stroke="#ffb000" stroke-width="3"/><rect x="9" y="18" width="38" height="28" rx="6" fill="#07131f" stroke="#00f3ff" stroke-width="1.5"/><path d="M22 25 36 32 22 39Z" fill="#00f3ff"/><circle cx="53" cy="25" r="2.6" fill="#ffb000"/><circle cx="53" cy="34" r="2.6" fill="#ffb000" fill-opacity=".6"/><path d="M15 52 12 57M49 52 52 57" stroke="#ffb000" stroke-width="3" stroke-linecap="round"/></svg></div><div class="p">apresenta</div><div class="c">TELAS DO PASSADO</div><div class="g">Cyber Runner</div><div class="f">Corra pela cidade neon e bata o recorde.</div><div class="s">toque para pular</div></div>
+<div id="tdp-wm" aria-hidden="true">© TELAS DO PASSADO</div>
+<script>
+(function(){var s=document.getElementById('tdp-splash');if(!s)return;
+try{if(sessionStorage.getItem('tdpSplash_corrida-cyber')){s.remove();return}}catch(e){}
+var done=false;function fim(){if(done)return;done=true;try{sessionStorage.setItem('tdpSplash_corrida-cyber','1')}catch(e){}s.classList.add('out');setTimeout(function(){s.remove()},700)}
+s.addEventListener('click',fim);s.addEventListener('touchstart',fim,{passive:true});document.addEventListener('keydown',fim,{once:true});setTimeout(fim,3200)})();
+</script>
+<!--TDP-MARCA-END-->
 </body>
 </html>
